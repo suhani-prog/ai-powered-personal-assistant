@@ -1,5 +1,6 @@
 import json
 import re
+import threading
 import uuid
 from datetime import datetime
 from typing import Callable, List, Optional
@@ -41,6 +42,7 @@ class Assistant:
         self._history: List[Interaction] = []
         self._last_response = ""
         self._output, self._input, self._clock, self._tts = output_fn, input_fn, clock, tts
+        self._speak_lock = threading.Lock()
         for s in services or []:
             self.register_service(s)
         self._intents = [
@@ -81,12 +83,13 @@ class Assistant:
         return self._input(f"{self._user.name}> ")
 
     def speak(self, text: str) -> None:
-        self._output(f"{self._name}: {text}")
-        if self._tts:
-            try:
-                self._tts(text)
-            except Exception:
-                pass                                   # voice is optional; never crash on TTS
+        with self._speak_lock:
+            self._output(f"{self._name}: {text}")
+            if self._tts:
+                try:
+                    self._tts(text)
+                except Exception:
+                    pass                               # voice is optional; never crash on TTS
 
     def process_command(self, text: str, interaction_type: str = "text") -> str:
         response = self._dispatch(self._strip_wake_word(text))
@@ -107,21 +110,36 @@ class Assistant:
         return fired
 
     def run(self) -> None:
-        """Simple console loop. Reminders are checked before every prompt."""
+        """Run the console loop while checking reminders in the background."""
         self.speak(f"Hi {self._user.name}! I'm {self._name}. Type 'help' to see what I can do, 'exit' to quit.")
-        while True:
+        stop_reminders = threading.Event()
+        reminder_thread = threading.Thread(
+            target=self._reminder_loop,
+            args=(stop_reminders,),
+            daemon=True,
+        )
+        reminder_thread.start()
+        try:
+            while True:
+                try:
+                    text = self.listen()
+                except (EOFError, KeyboardInterrupt):
+                    break
+                if not text.strip():
+                    continue
+                if text.strip().lower() in self.EXIT_WORDS:
+                    break
+                self.speak(self.process_command(text))
+        finally:
+            stop_reminders.set()
+            reminder_thread.join()
+        self.speak("Bye! See you soon.")
+
+    def _reminder_loop(self, stop_event: threading.Event) -> None:
+        while not stop_event.is_set():
             for msg in self.check_reminders():
                 self.speak(f"⏰ Reminder: {msg}")
-            try:
-                text = self.listen()
-            except (EOFError, KeyboardInterrupt):
-                break
-            if not text.strip():
-                continue
-            if text.strip().lower() in self.EXIT_WORDS:
-                break
-            self.speak(self.process_command(text))
-        self.speak("Bye! See you soon.")
+            stop_event.wait(1)
 
     # ---------- persistence ----------
     def save(self, path: str) -> None:

@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 
@@ -13,7 +14,9 @@ NOW = datetime(2026, 10, 24, 10, 0)
 def make_assistant(**kw):
     user = User("u1", "Aditya", "a@b.com")
     services = kw.pop("services", [SmartHomeService(), WeatherService(), NewsService(), MusicService()])
-    return Assistant(user, services=services, clock=lambda: NOW, output_fn=lambda s: None, **kw)
+    kw.setdefault("clock", lambda: NOW)
+    kw.setdefault("output_fn", lambda s: None)
+    return Assistant(user, services=services, **kw)
 
 
 class ReminderTests(unittest.TestCase):          # QA example: Reminder tested WITHOUT the Assistant
@@ -103,8 +106,29 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ServiceError):
             SmartHomeService().request("turn on the spaceship")
 
-
 class AssistantTests(unittest.TestCase):
+    def test_reminder_fires_while_waiting_for_input(self):
+        reminder_fired = threading.Event()
+        outputs = []
+
+        def output_fn(text):
+            outputs.append(text)
+            if "Reminder: drink water" in text:
+                reminder_fired.set()
+
+        def input_fn(prompt):
+            reminder_fired.wait(2)
+            return "exit"
+
+        a = make_assistant(output_fn=output_fn, input_fn=input_fn, clock=datetime.now)
+        task = a.user.add_task(Task.create("drink water"))
+        task.set_reminder(datetime.now() + timedelta(milliseconds=100))
+
+        a.run()
+
+        self.assertTrue(reminder_fired.is_set())
+        self.assertTrue(any("Reminder: drink water" in line for line in outputs))
+
     def test_task_flow(self):
         a = make_assistant()
         self.assertIn("Task added", a.process_command("add task buy milk due tomorrow at 5pm"))

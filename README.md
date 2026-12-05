@@ -1,18 +1,21 @@
 # AI-Powered Personal Assistant (OOSD / CE6014)
 
-Poster ke Classes + Relationships ko Python mein implement kiya hai. Pure standard library, koi pip install nahi.
+Poster ke Classes + Relationships ko Python mein implement kiya hai. Core features ke liye pip install nahi chahiye; reminders app ke chalte hue automatically fire hote hain, chahe aap input na de rahe hon.
 
 ## Run
 ```bash
 python main.py --demo      # scripted demo
 python main.py             # interactive (tasks/history assistant_data.json mein save hote hain)
 python main.py --live      # real weather (Open-Meteo, internet chahiye)
-python -m unittest discover -v   # 24 tests
+python -m pip install -r requirements-voice.txt  # optional voice support
+python main.py --voice     # speak replies and reminders aloud
+python -m unittest discover -v   # 25 tests
 ```
+
 Commands: `help` type karo. Examples: `add task buy milk due tomorrow at 5pm`, `remind me to drink water at 6pm daily`,
 `weather in Surat`, `news about tech`, `play jazz`, `turn on the light`, `set city to Pune`, `history`.
 
-## UML (poster ke according)
+## UML
 ```mermaid
 classDiagram
   User "1" -- "1" Assistant
@@ -39,14 +42,14 @@ classDiagram
 
 Method names Python style mein hain (`process_command` = `processCommand`).
 
-## OOP principles kahan dikhte hain
-- **Encapsulation**: sab fields private (`_x`) + properties; `User.preferences` copy return karta hai.
+## OOP principles
+- **Encapsulation**: all fields private (`_x`) + properties; `User.preferences` returns copy.
 - **Inheritance**: Weather/News/Music/SmartHome -> `Service`.
-- **Polymorphism**: `Assistant._dispatch` sirf `service.request()` / `service.get_result()` call karta hai.
-- **Abstraction**: `Service` abstract hai (instantiate karoge to TypeError); `_fetch()` details chhupa deta hai.
+- **Polymorphism**: `Assistant._dispatch` only calls `service.request()` / `service.get_result()`
+- **Abstraction**: `Service` abstract  (TypeError when instantiated); `_fetch()` hide details.
 - **Composition**: Assistant owns Interactions, Task owns Reminder.
 
-## Naya service add karna (Open/Closed)
+## Adding new service (Open/Closed)
 ```python
 class JokeService(Service):
     keywords = ("joke",)
